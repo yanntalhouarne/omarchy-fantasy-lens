@@ -40,10 +40,10 @@ class FantasyHelperTests(unittest.TestCase):
         st = os.stat(fh._config_path())
         self.assertEqual(stat.S_IMODE(st.st_mode), 0o600)
 
-        url = fh.build_authorize_url("my-client-id", "oob")
+        url = fh.build_authorize_url("my-client-id", "oob", "fspt-r")
         self.assertTrue(url.startswith("https://api.login.yahoo.com/oauth2/request_auth?"))
         self.assertNotIn("super-secret-value", url)
-        self.assertNotIn("scope=", url)
+        self.assertIn("scope=fspt-r", url)
 
     def test_strict_validators_reject_injection(self) -> None:
         for bad_lk in ("", "454.l.123/evil", "../league", "454.l.123;week=1"):

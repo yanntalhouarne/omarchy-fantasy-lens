@@ -398,10 +398,10 @@ BarWidget {
       root.loadingSnapshot = false
       var raw = snapshotProc.buf.trim()
       snapshotProc.buf = ""
-      if (code === 0 && raw) {
+      if (raw) {
         try {
           var d = JSON.parse(raw)
-          if (d && d.ok) {
+          if (code === 0 && d && d.ok) {
             root.configured = Boolean(d.configured)
             root.loggedIn = Boolean(d.loggedIn)
             root.needsLeagueSelect = Boolean(d.needsLeagueSelect)
@@ -442,10 +442,10 @@ BarWidget {
       root.loadingRoster = false
       var raw = rosterProc.buf.trim()
       rosterProc.buf = ""
-      if (code === 0 && raw) {
+      if (raw) {
         try {
           var d = JSON.parse(raw)
-          if (d && d.ok && d.roster) {
+          if (code === 0 && d && d.ok && d.roster) {
             root.roster = d.roster
             root.lastError = ""
             return
@@ -466,10 +466,10 @@ BarWidget {
       root.loadingPlayers = false
       var raw = playersProc.buf.trim()
       playersProc.buf = ""
-      if (code === 0 && raw) {
+      if (raw) {
         try {
           var d = JSON.parse(raw)
-          if (d && d.ok) {
+          if (code === 0 && d && d.ok) {
             root.freeAgents = d.players || []
             return
           }
@@ -495,10 +495,10 @@ BarWidget {
       root.busyAuth = false
       var raw = saveAppProc.buf.trim()
       saveAppProc.buf = ""
-      if (code === 0 && raw) {
+      if (raw) {
         try {
           var d = JSON.parse(raw)
-          if (d && d.ok) {
+          if (code === 0 && d && d.ok) {
             root.configured = true
             root.canWrite = Boolean(d.canWrite)
             root.authScope = String(d.scope || "fspt-w")
@@ -563,10 +563,10 @@ BarWidget {
       root.busyAuth = false
       var raw = exchangeProc.buf.trim()
       exchangeProc.buf = ""
-      if (code === 0 && raw) {
+      if (raw) {
         try {
           var d = JSON.parse(raw)
-          if (d && d.ok && d.loggedIn) {
+          if (code === 0 && d && d.ok && d.loggedIn) {
             root.loggedIn = true
             root.canWrite = Boolean(d.canWrite)
             root.setupOpen = false

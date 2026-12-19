@@ -376,13 +376,12 @@ def _https_request(
 # ==================== YAHOO OAUTH 2.0 ====================
 
 
-def build_authorize_url(client_id: str, redirect_uri: str = DEFAULT_REDIRECT) -> str:
-    # Omit scope so Yahoo automatically grants the Fantasy Sports permissions
-    # enabled on the user's app (Read or Read/Write) without invalid_scope errors.
+def build_authorize_url(client_id: str, redirect_uri: str = DEFAULT_REDIRECT, scope: str = DEFAULT_SCOPE) -> str:
     query = urllib.parse.urlencode({
         "client_id": client_id,
         "redirect_uri": redirect_uri or DEFAULT_REDIRECT,
         "response_type": "code",
+        "scope": validate_scope(scope),
         "language": "en-us",
     })
     return f"{AUTHORIZE_URL}?{query}"
@@ -508,14 +507,15 @@ def save_app(client_id: str, client_secret: str, redirect_uri: str = DEFAULT_RED
     })
     save_config(cfg)
     out = auth_status()
-    out["authorizeUrl"] = build_authorize_url(cid, DEFAULT_REDIRECT)
+    out["authorizeUrl"] = build_authorize_url(cid, DEFAULT_REDIRECT, sc)
     return out
 
 
 def get_authorize_url() -> dict[str, Any]:
     cfg = _require_app()
-    url = build_authorize_url(str(cfg["client_id"]), DEFAULT_REDIRECT)
-    return {"ok": True, "url": url}
+    sc = validate_scope(cfg.get("scope") or DEFAULT_SCOPE)
+    url = build_authorize_url(str(cfg["client_id"]), DEFAULT_REDIRECT, sc)
+    return {"ok": True, "url": url, "scope": sc}
 
 
 def exchange_oob_code(
