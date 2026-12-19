@@ -29,26 +29,35 @@ class FantasyHelperTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_save_app_permissions_and_no_secret_leak(self) -> None:
-        res = fh.save_app("my-client-id", "super-secret-value", "http://127.0.0.1:8765/callback", "fspt-w")
+        res = fh.save_app("my-client-id", "super-secret-value", "oob", "fspt-w")
         self.assertTrue(res["ok"])
         self.assertTrue(res["configured"])
         self.assertFalse(res["loggedIn"])
         self.assertNotIn("super-secret-value", json.dumps(res))
+        self.assertTrue(res["authorizeUrl"].startswith("https://api.login.yahoo.com/oauth2/request_auth?"))
+        self.assertIn("redirect_uri=oob", res["authorizeUrl"])
 
         st = os.stat(fh._config_path())
         self.assertEqual(stat.S_IMODE(st.st_mode), 0o600)
 
-        url = fh.build_authorize_url("my-client-id", "http://127.0.0.1:8765/callback", "fspt-w", "state123")
+        url = fh.build_authorize_url("my-client-id", "oob")
         self.assertTrue(url.startswith("https://api.login.yahoo.com/oauth2/request_auth?"))
         self.assertNotIn("super-secret-value", url)
+        self.assertNotIn("scope=", url)
 
     def test_strict_validators_reject_injection(self) -> None:
         for bad_lk in ("", "454.l.123/evil", "../league", "454.l.123;week=1"):
             with self.assertRaises(fh.HelperError):
                 fh.validate_league_key(bad_lk)
-        for bad_redir in ("https://evil.example/callback", "http://127.0.0.1:80/callback", "http://127.0.0.1:8765/other"):
+        for bad_redir in ("https://evil.example/callback", "http://127.0.0.1:8765/callback", "https://127.0.0.1:80/callback"):
             with self.assertRaises(fh.HelperError):
                 fh.validate_redirect(bad_redir)
+        self.assertEqual(fh.validate_redirect("oob"), "oob")
+        self.assertEqual(fh.validate_redirect("https://127.0.0.1:8765/callback"), "https://127.0.0.1:8765/callback")
+        for bad_code in ("", "   ", "abc def"):
+            with self.assertRaises(fh.HelperError):
+                fh.validate_auth_code(bad_code)
+        self.assertEqual(fh.validate_auth_code("ab3cd9z"), "ab3cd9z")
         with self.assertRaises(fh.HelperError):
             fh._https_request("http://fantasysports.yahooapis.com/fantasy/v2", fh.API_HOST)
         with self.assertRaises(fh.HelperError):

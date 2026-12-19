@@ -12,11 +12,9 @@ from __future__ import annotations
 import argparse
 import base64
 import datetime
-import hmac
 import json
 import os
 import re
-import secrets
 import ssl
 import stat
 import subprocess
@@ -28,7 +26,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 OAUTH_HOST = "api.login.yahoo.com"
@@ -36,7 +33,8 @@ API_HOST = "fantasysports.yahooapis.com"
 AUTHORIZE_URL = f"https://{OAUTH_HOST}/oauth2/request_auth"
 TOKEN_URL = f"https://{OAUTH_HOST}/oauth2/get_token"
 API_BASE = f"https://{API_HOST}/fantasy/v2"
-DEFAULT_REDIRECT = "http://127.0.0.1:8765/callback"
+DEFAULT_REDIRECT = "oob"
+DEFAULT_CONSOLE_REDIRECT = "https://127.0.0.1:8765/callback"
 DEFAULT_SCOPE = "fspt-w"
 USER_AGENT = "FantasyLens/1.0 (+https://github.com/yanntalhouarne/omarchy-fantasy-lens)"
 
@@ -136,15 +134,24 @@ def validate_scope(value: Any) -> str:
 
 def validate_redirect(uri: Any) -> str:
     s = str(uri or DEFAULT_REDIRECT).strip() or DEFAULT_REDIRECT
+    if s == "oob":
+        return "oob"
     parsed = urllib.parse.urlparse(s)
-    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost"}:
-        raise HelperError("Redirect URI must be http://127.0.0.1:<port>/callback")
+    if parsed.scheme != "https" or parsed.hostname not in {"127.0.0.1", "localhost"}:
+        raise HelperError("Redirect URI must be 'oob' or https://127.0.0.1:<port>/callback")
     if parsed.username or parsed.password:
         raise HelperError("Redirect URI cannot contain credentials")
     if parsed.path != "/callback" or parsed.params or parsed.query or parsed.fragment:
         raise HelperError("Redirect URI path must be /callback with no query")
     if not parsed.port or not (1024 <= parsed.port <= 65535):
         raise HelperError("Redirect URI must use an unprivileged port (1024–65535)")
+    return s
+
+
+def validate_auth_code(value: Any) -> str:
+    s = str(value or "").strip()
+    if not s or len(s) > 128 or any(ch.isspace() or ord(ch) < 32 for ch in s):
+        raise HelperError("Enter the verification code shown by Yahoo")
     return s
 
 
@@ -369,13 +376,14 @@ def _https_request(
 # ==================== YAHOO OAUTH 2.0 ====================
 
 
-def build_authorize_url(client_id: str, redirect_uri: str, scope: str, state: str) -> str:
+def build_authorize_url(client_id: str, redirect_uri: str = DEFAULT_REDIRECT) -> str:
+    # Omit scope so Yahoo automatically grants the Fantasy Sports permissions
+    # enabled on the user's app (Read or Read/Write) without invalid_scope errors.
     query = urllib.parse.urlencode({
         "client_id": client_id,
-        "redirect_uri": redirect_uri,
+        "redirect_uri": redirect_uri or DEFAULT_REDIRECT,
         "response_type": "code",
-        "scope": scope,
-        "state": state,
+        "language": "en-us",
     })
     return f"{AUTHORIZE_URL}?{query}"
 
@@ -475,7 +483,7 @@ def auth_status() -> dict[str, Any]:
         "configured": configured,
         "loggedIn": logged_in,
         "scope": str(cfg.get("scope") or DEFAULT_SCOPE),
-        "redirectUri": str(cfg.get("redirect_uri") or DEFAULT_REDIRECT),
+        "redirectUri": DEFAULT_CONSOLE_REDIRECT,
         "leagueKey": str(cfg.get("league_key") or ""),
         "canWrite": str(cfg.get("scope") or DEFAULT_SCOPE) == "fspt-w",
         "clientIdHint": _trunc(cfg.get("client_id") or "", 14) if configured else "",
@@ -499,86 +507,43 @@ def save_app(client_id: str, client_secret: str, redirect_uri: str = DEFAULT_RED
         "scope": sc,
     })
     save_config(cfg)
-    return auth_status()
+    out = auth_status()
+    out["authorizeUrl"] = build_authorize_url(cid, DEFAULT_REDIRECT)
+    return out
 
 
-class _CallbackServer(HTTPServer):
-    allow_reuse_address = True
-    query: dict[str, str] | None = None
-
-
-class _CallbackHandler(BaseHTTPRequestHandler):
-    server: _CallbackServer
-
-    def do_GET(self) -> None:  # noqa: N802
-        parsed = urllib.parse.urlparse(self.path)
-        if parsed.path != "/callback":
-            self.send_error(404)
-            return
-        vals = urllib.parse.parse_qs(parsed.query)
-        self.server.query = {k: v[0] for k, v in vals.items() if v}
-        body = (
-            b"<!doctype html><html><body style='font-family:sans-serif;background:#0f131a;color:#e8edf6;padding:32px;'>"
-            b"<h2>FantasyLens connected to Yahoo Fantasy</h2>"
-            b"<p>You can close this tab and return to your Omarchy bar.</p></body></html>"
-        )
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, fmt: str, *args: Any) -> None:
-        return
-
-
-def run_oauth_login(timeout_seconds: int = 180) -> dict[str, Any]:
-    timeout_seconds = max(30, min(300, int(timeout_seconds)))
+def get_authorize_url() -> dict[str, Any]:
     cfg = _require_app()
-    redirect = validate_redirect(cfg["redirect_uri"])
-    state = secrets.token_urlsafe(24)
-    url = build_authorize_url(str(cfg["client_id"]), redirect, str(cfg["scope"]), state)
-    port = urllib.parse.urlparse(redirect).port or 8765
+    url = build_authorize_url(str(cfg["client_id"]), DEFAULT_REDIRECT)
+    return {"ok": True, "url": url}
 
-    try:
-        # Strictly bind to loopback 127.0.0.1 only.
-        srv = _CallbackServer(("127.0.0.1", port), _CallbackHandler)
-    except OSError as exc:
-        raise HelperError(f"Could not bind local callback on 127.0.0.1:{port} ({exc.strerror or exc})") from exc
 
-    srv.timeout = 1.0
-    # Emit authorize_url immediately so BarWidget.qml opens it in the user's browser.
-    print(json.dumps({"event": "authorize_url", "url": url}), flush=True)
-
-    deadline = time.monotonic() + timeout_seconds
-    try:
-        while time.monotonic() < deadline and srv.query is None:
-            srv.handle_request()
-    finally:
-        srv.server_close()
-
-    if srv.query is None:
-        raise HelperError("Timed out waiting for Yahoo login callback")
-    if srv.query.get("error"):
-        desc = _trunc(srv.query.get("error_description") or srv.query.get("error"), 100)
-        raise HelperError(f"Yahoo authorization declined: {desc}")
-    got_state = str(srv.query.get("state") or "")
-    code = str(srv.query.get("code") or "")
-    if not code or not hmac.compare_digest(got_state, state):
-        raise HelperError("Yahoo login state mismatch; please try signing in again")
-
+def exchange_oob_code(
+    code: str,
+    *,
+    token_url: str = TOKEN_URL,
+    allow_test_host: str | None = None,
+    ssl_ctx: ssl.SSLContext | None = None,
+) -> dict[str, Any]:
+    clean_code = validate_auth_code(code)
+    cfg = _require_app()
     tokens = _token_request(
         cfg,
         {
             "grant_type": "authorization_code",
-            "redirect_uri": redirect,
-            "code": code,
+            "redirect_uri": DEFAULT_REDIRECT,
+            "code": clean_code,
         },
+        token_url=token_url,
+        allow_test_host=allow_test_host,
+        ssl_ctx=ssl_ctx,
     )
     save_tokens(tokens)
-    out = auth_status()
-    out["event"] = "done"
-    return out
+    # Persist oob redirect_uri so future refreshes/status stay consistent.
+    if cfg.get("redirect_uri") != DEFAULT_REDIRECT:
+        cfg["redirect_uri"] = DEFAULT_REDIRECT
+        save_config(cfg)
+    return auth_status()
 
 
 # ==================== YAHOO JSON FLATTENING & PARSERS ====================
@@ -1442,8 +1407,8 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     sub.add_parser("save-app")
-    login_p = sub.add_parser("login")
-    login_p.add_argument("--timeout", type=int, default=180)
+    sub.add_parser("auth-url")
+    sub.add_parser("exchange-code")
     sub.add_parser("logout")
     sub.add_parser("select-league")
     snap_p = sub.add_parser("snapshot")
@@ -1471,13 +1436,17 @@ def main(argv: list[str] | None = None) -> int:
             res = save_app(
                 str(p.get("client_id") or ""),
                 str(p.get("client_secret") or ""),
-                str(p.get("redirect_uri") or DEFAULT_REDIRECT),
+                DEFAULT_REDIRECT,
                 str(p.get("scope") or DEFAULT_SCOPE),
             )
             print(json.dumps(res))
             return 0
-        if args.cmd == "login":
-            res = run_oauth_login(args.timeout)
+        if args.cmd == "auth-url":
+            print(json.dumps(get_authorize_url()))
+            return 0
+        if args.cmd == "exchange-code":
+            p = _read_stdin_json()
+            res = exchange_oob_code(str(p.get("code") or ""))
             print(json.dumps(res))
             return 0
         if args.cmd == "logout":

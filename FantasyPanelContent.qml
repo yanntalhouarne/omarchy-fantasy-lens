@@ -26,7 +26,7 @@ Item {
   property bool needsLeagueSelect: false
   property bool canWrite: false
   property string authScope: "fspt-w"
-  property string redirectUri: "http://127.0.0.1:8765/callback"
+  property string redirectUri: "https://127.0.0.1:8765/callback"
   property string clientIdHint: ""
   property string selectedLeagueKey: ""
 
@@ -54,6 +54,7 @@ Item {
   // Clipboard paste routing into Setup text inputs
   property string pastedClientId: ""
   property string pastedClientSecret: ""
+  property string pastedAuthCode: ""
   property int pasteCounter: 0
 
   signal tabSelected(string tab)
@@ -64,6 +65,7 @@ Item {
   signal openWebRequested(string url, string label)
   signal saveAndLoginRequested(string clientId, string clientSecret, string scope)
   signal loginOnlyRequested()
+  signal verifyCodeRequested(string code)
   signal logoutRequested()
   signal selectLeagueRequested(string leagueKey)
   signal weekRequested(int weekNum)
@@ -106,6 +108,10 @@ Item {
       clientSecretField.text = pastedClientSecret
       pastedClientSecret = ""
     }
+    if (pastedAuthCode) {
+      authCodeField.text = pastedAuthCode
+      pastedAuthCode = ""
+    }
   }
 
   function _cardRadius() {
@@ -116,7 +122,7 @@ Item {
 
   Item {
     id: keySink
-    focus: popup.open && !clientIdField.activeFocus && !clientSecretField.activeFocus
+    focus: popup.open && !clientIdField.activeFocus && !clientSecretField.activeFocus && !authCodeField.activeFocus
     Keys.onPressed: function(event) {
       if (event.key === Qt.Key_Escape) {
         if (popup.ready && popup.setupOpen) {
@@ -539,7 +545,7 @@ Item {
                   anchors.rightMargin: Style.space(6)
                   verticalAlignment: Text.AlignVCenter
                   elide: Text.ElideRight
-                  text: popup.redirectUri || "http://127.0.0.1:8765/callback"
+                  text: popup.redirectUri || "https://127.0.0.1:8765/callback"
                   color: popup.accent
                   font.family: Style.font.family
                   font.pixelSize: Math.max(8, Style.font.caption - 2)
@@ -549,7 +555,7 @@ Item {
                 MouseArea {
                   anchors.fill: parent
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: popup.copyRedirectRequested(popup.redirectUri || "http://127.0.0.1:8765/callback")
+                  onClicked: popup.copyRedirectRequested(popup.redirectUri || "https://127.0.0.1:8765/callback")
                 }
               }
 
@@ -563,7 +569,117 @@ Item {
                 verticalPadding: Style.space(2)
                 foreground: popup.accent
                 accent: popup.accent
-                onClicked: popup.copyRedirectRequested(popup.redirectUri || "http://127.0.0.1:8765/callback")
+                onClicked: popup.copyRedirectRequested(popup.redirectUri || "https://127.0.0.1:8765/callback")
+              }
+            }
+          }
+        }
+
+        // Step 2: Yahoo Verification Code Box (shown whenever app is configured & not yet signed in)
+        Rectangle {
+          visible: popup.configured && !popup.loggedIn
+          width: parent.width
+          implicitHeight: verifyCol.implicitHeight + Style.space(14)
+          radius: Style.space(4)
+          color: Qt.rgba(popup.accent.r, popup.accent.g, popup.accent.b, 0.10)
+          border.width: Style.spacing.hairline
+          border.color: Qt.rgba(popup.accent.r, popup.accent.g, popup.accent.b, 0.55)
+
+          Column {
+            id: verifyCol
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: Style.space(7)
+            spacing: Style.space(5)
+
+            RowLayout {
+              width: parent.width
+              spacing: Style.space(6)
+              PlainText {
+                Layout.fillWidth: true
+                text: strings.t("setup.verifyTitle")
+                color: popup.fg
+                font.family: Style.font.family
+                font.pixelSize: Math.max(9, Style.font.caption - 1)
+                font.bold: true
+              }
+              Button {
+                text: strings.t("setup.openYahooLogin")
+                iconText: "󰏌"
+                fontSize: Math.max(8, Style.font.caption - 2)
+                iconSize: Math.max(9, Style.font.caption - 1)
+                bordered: true
+                horizontalPadding: Style.space(8)
+                verticalPadding: Style.space(2)
+                foreground: popup.accent
+                accent: popup.accent
+                enabled: !popup.busyAuth
+                onClicked: popup.loginOnlyRequested()
+              }
+            }
+
+            RowLayout {
+              width: parent.width
+              spacing: Style.space(5)
+              Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: Style.space(26)
+                radius: Style.space(4)
+                color: Qt.rgba(popup.fg.r, popup.fg.g, popup.fg.b, 0.06)
+                border.width: Style.spacing.hairline
+                border.color: authCodeField.activeFocus ? popup.accent : popup.cardBorder
+                TextInput {
+                  id: authCodeField
+                  anchors.fill: parent
+                  anchors.margins: Style.space(5)
+                  color: popup.fg
+                  selectionColor: Qt.rgba(popup.accent.r, popup.accent.g, popup.accent.b, 0.35)
+                  font.family: Style.font.family
+                  font.pixelSize: Style.font.caption
+                  clip: true
+                  onAccepted: {
+                    if (authCodeField.text.trim().length > 0 && !popup.busyAuth) {
+                      var c = authCodeField.text.trim()
+                      authCodeField.text = ""
+                      popup.verifyCodeRequested(c)
+                    }
+                  }
+                  PlainText {
+                    visible: !authCodeField.text
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: strings.t("setup.codePlaceholder")
+                    color: Qt.rgba(popup.muted.r, popup.muted.g, popup.muted.b, 0.65)
+                    font.family: Style.font.family
+                    font.pixelSize: Math.max(9, Style.font.caption - 1)
+                  }
+                }
+              }
+              Button {
+                text: strings.t("action.paste")
+                iconText: "󰆒"
+                fontSize: Math.max(8, Style.font.caption - 2)
+                bordered: true
+                horizontalPadding: Style.space(7)
+                verticalPadding: Style.space(2)
+                foreground: popup.muted
+                accent: popup.accent
+                onClicked: popup.pasteRequested("authCode")
+              }
+              Button {
+                text: popup.busyAuth ? strings.t("setup.signingIn") : strings.t("setup.completeSignIn")
+                fontSize: Math.max(8, Style.font.caption - 2)
+                bordered: true
+                horizontalPadding: Style.space(8)
+                verticalPadding: Style.space(2)
+                foreground: popup.okCol
+                accent: popup.okCol
+                enabled: !popup.busyAuth && authCodeField.text.trim().length > 0
+                onClicked: {
+                  var c = authCodeField.text.trim()
+                  authCodeField.text = ""
+                  popup.verifyCodeRequested(c)
+                }
               }
             }
           }
@@ -739,19 +855,6 @@ Item {
               clientSecretField.text = ""
               popup.saveAndLoginRequested(cid, csec, popup.draftScope)
             }
-          }
-
-          Button {
-            visible: popup.configured && !popup.loggedIn
-            text: strings.t("setup.signInSaved")
-            fontSize: Style.font.caption
-            bordered: true
-            horizontalPadding: Style.space(9)
-            verticalPadding: Style.space(3)
-            foreground: popup.okCol
-            accent: popup.okCol
-            enabled: !popup.busyAuth
-            onClicked: popup.loginOnlyRequested()
           }
 
           Item { Layout.fillWidth: true }

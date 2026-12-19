@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.yanntalhouarne.fantasy-lens",
   "name": "FantasyLens",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "author": "Yann Talhouarne",
   "license": "MIT",
   "description": "Yahoo Fantasy Basketball cockpit for the Omarchy top bar: live weekly H2H matchup & category breakdown, daily roster with guarded lineup moves, league standings, free agent search, transactions, and zero-terminal OAuth setup",

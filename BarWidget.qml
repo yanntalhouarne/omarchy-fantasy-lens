@@ -26,7 +26,7 @@ BarWidget {
   property bool needsLeagueSelect: false
   property bool canWrite: false
   property string authScope: "fspt-w"
-  property string redirectUri: "http://127.0.0.1:8765/callback"
+  property string redirectUri: "https://127.0.0.1:8765/callback"
   property string clientIdHint: ""
   property string selectedLeagueKey: ""
 
@@ -185,14 +185,13 @@ BarWidget {
   }
 
   function saveAppAndLogin(clientId, clientSecret, scope) {
-    if (demoMode || saveAppProc.running || loginProc.running) return
+    if (demoMode || saveAppProc.running || authUrlProc.running || exchangeProc.running) return
     busyAuth = true
     lastError = ""
     saveAppProc.buf = ""
     saveAppProc.payload = JSON.stringify({
       client_id: clientId,
       client_secret: clientSecret,
-      redirect_uri: redirectUri || "http://127.0.0.1:8765/callback",
       scope: scope || "fspt-w"
     }) + "\n"
     saveAppProc.stdinEnabled = true
@@ -201,13 +200,23 @@ BarWidget {
   }
 
   function startOAuthLogin() {
-    if (demoMode || loginProc.running) return
+    if (demoMode || authUrlProc.running) return
+    lastError = ""
+    authUrlProc.buf = ""
+    authUrlProc.command = ["python3", "-B", helperPath, "auth-url"]
+    authUrlProc.running = true
+  }
+
+  function submitAuthCode(code) {
+    var clean = String(code || "").trim()
+    if (demoMode || !clean || exchangeProc.running) return
     busyAuth = true
     lastError = ""
-    loginProc.lastLine = ""
-    loginProc.command = ["python3", "-B", helperPath, "login", "--timeout", "180"]
-    loginProc.running = true
-    _showToast(strings.t("toast.loginOpened"), false)
+    exchangeProc.buf = ""
+    exchangeProc.payload = JSON.stringify({ code: clean }) + "\n"
+    exchangeProc.stdinEnabled = true
+    exchangeProc.command = ["python3", "-B", helperPath, "exchange-code"]
+    exchangeProc.running = true
   }
 
   function runLogout() {
@@ -291,7 +300,8 @@ BarWidget {
     if (snapshotProc.running) snapshotProc.running = false
     if (rosterProc.running) rosterProc.running = false
     if (playersProc.running) playersProc.running = false
-    if (loginProc.running) loginProc.running = false
+    if (authUrlProc.running) authUrlProc.running = false
+    if (exchangeProc.running) { exchangeProc.payload = ""; exchangeProc.stdinEnabled = false; exchangeProc.running = false }
     if (logoutProc.running) logoutProc.running = false
     if (pasteProc.running) pasteProc.running = false
     if (saveAppProc.running) { saveAppProc.payload = ""; saveAppProc.stdinEnabled = false; saveAppProc.running = false }
@@ -368,7 +378,7 @@ BarWidget {
             root.loggedIn = Boolean(d.loggedIn)
             root.canWrite = Boolean(d.canWrite)
             root.authScope = String(d.scope || "fspt-w")
-            root.redirectUri = String(d.redirectUri || "http://127.0.0.1:8765/callback")
+            root.redirectUri = String(d.redirectUri || "https://127.0.0.1:8765/callback")
             root.clientIdHint = String(d.clientIdHint || "")
             root.selectedLeagueKey = String(d.leagueKey || "")
             if (root.loggedIn) root.refreshSnapshot(false)
@@ -482,6 +492,7 @@ BarWidget {
     }
     stdout: SplitParser { splitMarker: ""; onRead: function(c) { saveAppProc.buf += c } }
     onExited: function(code) {
+      root.busyAuth = false
       var raw = saveAppProc.buf.trim()
       saveAppProc.buf = ""
       if (code === 0 && raw) {
@@ -492,44 +503,66 @@ BarWidget {
             root.canWrite = Boolean(d.canWrite)
             root.authScope = String(d.scope || "fspt-w")
             root.clientIdHint = String(d.clientIdHint || "")
-            root.startOAuthLogin()
+            if (d.authorizeUrl) {
+              var safe = Model.sanitizeWebUrl(d.authorizeUrl)
+              if (safe && safe.indexOf("https://api.login.yahoo.com/oauth2/request_auth?") === 0) {
+                Quickshell.execDetached(["xdg-open", safe])
+                root._showToast(strings.t("toast.loginOpened"), false)
+              }
+            }
             return
           }
           if (d && d.error) {
-            root.busyAuth = false
             root.lastError = Model.truncateText(d.error, 150)
             return
           }
         } catch (e) {}
       }
-      root.busyAuth = false
       root.lastError = strings.t("error.saveFailed")
     }
   }
 
   Process {
-    id: loginProc
-    property string lastLine: ""
-    stdout: SplitParser {
-      onRead: function(line) {
-        var s = String(line || "").trim()
-        if (!s) return
-        loginProc.lastLine = s
+    id: authUrlProc
+    property string buf: ""
+    stdout: SplitParser { splitMarker: ""; onRead: function(c) { authUrlProc.buf += c } }
+    onExited: function(code) {
+      var raw = authUrlProc.buf.trim()
+      authUrlProc.buf = ""
+      if (code === 0 && raw) {
         try {
-          var msg = JSON.parse(s)
-          if (msg && msg.event === "authorize_url" && msg.url) {
-            var safe = Model.sanitizeWebUrl(msg.url)
+          var d = JSON.parse(raw)
+          if (d && d.ok && d.url) {
+            var safe = Model.sanitizeWebUrl(d.url)
             if (safe && safe.indexOf("https://api.login.yahoo.com/oauth2/request_auth?") === 0) {
               Quickshell.execDetached(["xdg-open", safe])
+              root._showToast(strings.t("toast.loginOpened"), false)
+              return
             }
           }
+          if (d && d.error) { root.lastError = Model.truncateText(d.error, 150); return }
         } catch (e) {}
       }
+      root.lastError = strings.t("error.loginFailed")
     }
+  }
+
+  Process {
+    id: exchangeProc
+    property string buf: ""
+    property string payload: ""
+    onRunningChanged: {
+      if (running && payload) {
+        write(payload)
+        stdinEnabled = false
+        payload = ""
+      }
+    }
+    stdout: SplitParser { splitMarker: ""; onRead: function(c) { exchangeProc.buf += c } }
     onExited: function(code) {
       root.busyAuth = false
-      var raw = loginProc.lastLine
-      loginProc.lastLine = ""
+      var raw = exchangeProc.buf.trim()
+      exchangeProc.buf = ""
       if (code === 0 && raw) {
         try {
           var d = JSON.parse(raw)
@@ -544,15 +577,6 @@ BarWidget {
           }
           if (d && d.error) {
             root.lastError = Model.truncateText(d.error, 150)
-            return
-          }
-        } catch (e) {}
-      }
-      if (raw) {
-        try {
-          var errObj = JSON.parse(raw)
-          if (errObj && errObj.error) {
-            root.lastError = Model.truncateText(errObj.error, 150)
             return
           }
         } catch (e) {}
@@ -690,6 +714,7 @@ BarWidget {
           if (d && d.ok && d.text) {
             if (pasteProc.targetField === "clientId") panel.pastedClientId = String(d.text)
             else if (pasteProc.targetField === "clientSecret") panel.pastedClientSecret = String(d.text)
+            else if (pasteProc.targetField === "authCode") panel.pastedAuthCode = String(d.text)
             panel.pasteCounter = panel.pasteCounter + 1
             return
           }
@@ -864,6 +889,7 @@ BarWidget {
       onOpenWebRequested: function(u, lbl) { root.openWebUrl(u, lbl) }
       onSaveAndLoginRequested: function(cid, csec, sc) { root.saveAppAndLogin(cid, csec, sc) }
       onLoginOnlyRequested: function() { root.startOAuthLogin() }
+      onVerifyCodeRequested: function(c) { root.submitAuthCode(c) }
       onLogoutRequested: function() { root.runLogout() }
       onSelectLeagueRequested: function(lk) { root.selectLeague(lk) }
       onWeekRequested: function(w) {
