@@ -271,6 +271,14 @@ BarWidget {
     pasteProc.running = true
   }
 
+  function copyRedirectUri(rawUri) {
+    var safe = Model.sanitizeLoopbackRedirect(rawUri)
+    if (!demoMode) {
+      Quickshell.execDetached(["wl-copy", "--", safe])
+    }
+    _showToast(strings.t("toast.copiedRedirect"), false)
+  }
+
   Component.onCompleted: {
     if (!demoMode) checkStatus()
   }
@@ -867,6 +875,7 @@ BarWidget {
       onSearchPlayersRequested: function(st, pos, q) { root.searchPlayers(st, pos, q) }
       onAddDropRequested: function(ak, dk, bid, nm) { root.applyAddDrop(ak, dk, bid, nm) }
       onPasteRequested: function(field) { root.requestPaste(field) }
+      onCopyRedirectRequested: function(uri) { root.copyRedirectUri(uri) }
     }
   }
 }

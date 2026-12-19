@@ -22,6 +22,8 @@ assert.equal(ctx.sanitizeWebUrl("http://basketball.fantasysports.yahoo.com/nba/1
 assert.equal(ctx.sanitizeWebUrl("https://evil.example.com/phish"), "")
 assert.equal(ctx.sanitizeWebUrl("https://user:pass@basketball.fantasysports.yahoo.com/"), "")
 assert.equal(ctx.sanitizeWebUrl("https://api.login.yahoo.com/oauth2;rm -rf /"), "")
+assert.equal(ctx.sanitizeLoopbackRedirect("http://127.0.0.1:8765/callback"), "http://127.0.0.1:8765/callback")
+assert.equal(ctx.sanitizeLoopbackRedirect("https://evil.example/callback"), "http://127.0.0.1:8765/callback")
 
 // 2. Markup neutralization
 assert.equal(ctx.neutralizeMarkup("<img src=x> & <b>Heat</b>"), "&lt;img src=x&gt; &amp; &lt;b&gt;Heat&lt;/b&gt;")

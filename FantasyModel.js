@@ -55,6 +55,12 @@ function mergeInlineSettings(current, patch) {
   return next
 }
 
+function sanitizeLoopbackRedirect(rawUri) {
+  var s = String(rawUri || "").trim()
+  if (/^http:\/\/(?:127\.0\.0\.1|localhost):[0-9]{4,5}\/callback$/.test(s)) return s
+  return "http://127.0.0.1:8765/callback"
+}
+
 function sanitizeWebUrl(rawUrl) {
   var s = String(rawUrl || "").trim()
   if (!s || s.length > 512) return ""

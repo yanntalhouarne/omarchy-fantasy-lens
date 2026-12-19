@@ -72,6 +72,7 @@ Item {
   signal searchPlayersRequested(string status, string position, string query)
   signal addDropRequested(string addKey, string dropKey, string faabBid, string addName)
   signal pasteRequested(string targetField)
+  signal copyRedirectRequested(string uri)
 
   implicitWidth: Style.space(616)
   implicitHeight: mainCol.implicitHeight
@@ -509,6 +510,61 @@ Item {
               color: popup.muted
               font.family: Style.font.family
               font.pixelSize: Math.max(8, Style.font.caption - 2)
+            }
+
+            // 1-click copyable Redirect URI row
+            RowLayout {
+              width: parent.width
+              spacing: Style.space(5)
+
+              PlainText {
+                text: strings.t("setup.redirectUriLabel")
+                color: popup.muted
+                font.family: Style.font.family
+                font.pixelSize: Math.max(8, Style.font.caption - 2)
+                Layout.alignment: Qt.AlignVCenter
+              }
+
+              Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: Style.space(22)
+                radius: Style.space(3)
+                color: Qt.rgba(popup.accent.r, popup.accent.g, popup.accent.b, 0.08)
+                border.width: Style.spacing.hairline
+                border.color: Qt.rgba(popup.accent.r, popup.accent.g, popup.accent.b, 0.35)
+
+                PlainText {
+                  anchors.fill: parent
+                  anchors.leftMargin: Style.space(6)
+                  anchors.rightMargin: Style.space(6)
+                  verticalAlignment: Text.AlignVCenter
+                  elide: Text.ElideRight
+                  text: popup.redirectUri || "http://127.0.0.1:8765/callback"
+                  color: popup.accent
+                  font.family: Style.font.family
+                  font.pixelSize: Math.max(8, Style.font.caption - 2)
+                  font.bold: true
+                }
+
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: popup.copyRedirectRequested(popup.redirectUri || "http://127.0.0.1:8765/callback")
+                }
+              }
+
+              Button {
+                text: strings.t("action.copy")
+                iconText: "󰆏"
+                fontSize: Math.max(8, Style.font.caption - 2)
+                iconSize: Math.max(9, Style.font.caption - 1)
+                bordered: true
+                horizontalPadding: Style.space(7)
+                verticalPadding: Style.space(2)
+                foreground: popup.accent
+                accent: popup.accent
+                onClicked: popup.copyRedirectRequested(popup.redirectUri || "http://127.0.0.1:8765/callback")
+              }
             }
           }
         }
